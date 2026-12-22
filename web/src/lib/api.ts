@@ -412,6 +412,41 @@ export const api = {
   setTaskTargetGate: (id: string, targetGate: boolean) => patch<Task>(`/tasks/${id}`, { target_gate: targetGate }),
   setTaskTurbo: (id: string, turbo: boolean) => patch<Task>(`/tasks/${id}`, { turbo }),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
+  updateStatus: () =>
+    get<{
+      enabled: boolean;
+      current: string;
+      latest: string;
+      update_available: boolean;
+      checked_at?: string;
+      error?: string;
+      repo_url: string;
+    }>(`/update`),
+  checkForUpdates: () =>
+    post<{
+      enabled: boolean;
+      current: string;
+      latest: string;
+      update_available: boolean;
+      checked_at?: string;
+      error?: string;
+      repo_url: string;
+    }>(`/update/check`, {}),
+  updateJob: () =>
+    get<{
+      enabled: boolean;
+      state: "idle" | "queued" | "running" | "done" | "error";
+      step?: string;
+      message?: string;
+      to?: string;
+      updated?: string;
+      updater_alive: boolean;
+    }>(`/update/job`),
+  applyUpdate: () => post<{ state: string; to: string }>(`/update/apply`, {}),
+  setTaskCompany: (id: string, companyId: number | null) =>
+    put<{ company_id: number }>(`/tasks/${id}/company`, { company_id: companyId }),
+  updateTaskBrief: (id: string, input: { description?: string; goal?: string; regenerate_goals?: boolean }) =>
+    patch<{ description: string; goal: string; regenerated_goals: number; regeneration_error?: string }>(`/tasks/${id}/brief`, input),
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),
   createTaskCategory: (name: string) => post<TaskCategory>("/task-categories", { name }),
   taskCredentials: (id: string) => get<TaskCredential[]>(`/tasks/${id}/credentials`).then((r) => arr(r)),
@@ -725,10 +760,10 @@ export const api = {
       reason,
       reset: true,
     }),
-  deleteCompany: (id: number, deleteAssets = false) =>
-    http<{ deleted: number; assets_deleted: number }>(`/companies/${id}`, {
+  deleteCompany: (id: number, deleteAssets = false, deleteTasks = false) =>
+    http<{ deleted: number; assets_deleted: number; tasks_deleted: number }>(`/companies/${id}`, {
       method: "DELETE",
-      body: JSON.stringify({ delete_assets: deleteAssets }),
+      body: JSON.stringify({ delete_assets: deleteAssets, delete_tasks: deleteTasks }),
     }),
 
   // ---- exploration (per task) ----

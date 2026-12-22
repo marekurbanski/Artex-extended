@@ -79,7 +79,12 @@ export function NavUser({
                   </AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">{user.name}</span>
+                  <span className="truncate font-medium">
+                    {user.name}
+                    <span className="ml-1.5 text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+                      extended
+                    </span>
+                  </span>
                   <span className="truncate text-muted-foreground text-xs">{user.email}</span>
                 </div>
                 <EllipsisVertical className="ml-auto size-4" />

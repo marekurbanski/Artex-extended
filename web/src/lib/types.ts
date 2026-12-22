@@ -1100,6 +1100,8 @@ export interface Settings {
   brave_key_set: boolean;
   tavily_key_set: boolean;
   keenable_key_set: boolean;
+  shodan_key_set: boolean; // Shodan full-API key stored (InternetDB is used without it)
+  shodan_api_key?: string; // write-only: sent on PUT to store/clear the Shodan key
   // write-only: only sent on PUT to store/clear the key.
   brave_search_api_key?: string;
   tavily_search_api_key?: string;

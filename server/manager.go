@@ -309,6 +309,7 @@ type Manager struct {
 	braveKey         string
 	tavilyKey        string
 	keenableKey      string
+	shodanKey        string
 	webSearchProxy   string
 	// globalProxy is the egress proxy all target traffic routes through
 	// (http/https/socks5, optional user:pass). Empty = direct. When traffic
@@ -604,6 +605,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	if v, ok, _ := pg.GetSetting(settingKeenableKey); ok {
 		m.keenableKey = v
+	}
+	if v, ok, _ := pg.GetSetting(settingShodanKey); ok {
+		m.shodanKey = v
 	}
 	if v, ok, _ := pg.GetSetting(settingWebSearchProxy); ok {
 		m.webSearchProxy = v
@@ -2371,6 +2375,20 @@ func (t *Task) NotifyHint(origin string, texts []string) {
 	}
 	t.trigMu.Lock()
 	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "hint", Hints: texts, HintOrigin: origin})
+	t.trigMu.Unlock()
+	t.Notify()
+}
+
+// NotifyTaskBriefEdited records that the human changed the task's description
+// and/or overall goal, then wakes the planner so it re-judges goals and directions.
+func (t *Task) NotifyTaskBriefEdited(oldDesc, newDesc, oldGoal, newGoal string) {
+	if oldDesc == newDesc && oldGoal == newGoal {
+		return
+	}
+	t.trigMu.Lock()
+	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{
+		Kind: "task_brief_edited", OldDescription: oldDesc, NewDescription: newDesc, OldGoal: oldGoal, NewGoal: newGoal,
+	})
 	t.trigMu.Unlock()
 	t.Notify()
 }

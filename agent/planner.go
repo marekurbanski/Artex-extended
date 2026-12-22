@@ -215,6 +215,9 @@ func plannerGoalAnchor(goal, constraints string) string {
 //	            (Detail = the deleted goal text).
 //	"goal_edited"  — the human edited a goal from the overview's goal management
 //	            (OldGoal→NewGoal texts).
+//	"task_brief_edited" — the human edited the task's own description and/or overall
+//	            goal (OldDescription→NewDescription, OldGoal→NewGoal; an unchanged pair
+//	            is left empty). The overall goal governs every goal and direction.
 //	"goal_waived"  — the operator signed off a goal via goal management
 //	            ({"state":"abandoned"} sign-off; Detail = the goal text and the
 //	            recorded reason). The goal is settled without verified agent
@@ -227,14 +230,16 @@ func plannerGoalAnchor(goal, constraints string) string {
 //	            HintOrigin = who wrote them: "human" via the main agent,
 //	            "orchestrator" for cross-task orchestration, otherwise an agent name).
 type TriggerEvent struct {
-	Kind     string
-	IntentID int64
-	Detail   string
-	Summary  string   // Kind=="cancelled" only: the intent summary captured before deletion (after a real delete the node no longer exists and can't be looked up)
-	Goals    []string // Kind=="goal" only: the goal texts added by this set_goals call (one or more)
-	OldGoal  string   // Kind=="goal_edited" only: the goal text before the edit
-	NewGoal  string   // Kind=="goal_edited" only: the goal text after the edit
-	Hints    []string // Kind=="hint" only: the hint texts added by this add_hint call (one or more)
+	Kind           string
+	IntentID       int64
+	Detail         string
+	Summary        string   // Kind=="cancelled" only: the intent summary captured before deletion (after a real delete the node no longer exists and can't be looked up)
+	Goals          []string // Kind=="goal" only: the goal texts added by this set_goals call (one or more)
+	OldGoal        string   // Kind=="goal_edited" only: the goal text before the edit
+	NewGoal        string   // Kind=="goal_edited" only: the goal text after the edit
+	OldDescription string   // Kind=="task_brief_edited" only: the task description before the edit
+	NewDescription string   // Kind=="task_brief_edited" only: the task description after the edit
+	Hints          []string // Kind=="hint" only: the hint texts added by this add_hint call (one or more)
 	// HintOrigin is the writer of the hints (Kind=="hint" only): the origin stored
 	// on the hint nodes. Empty when unknown.
 	HintOrigin string
@@ -294,6 +299,15 @@ func renderTriggers(evs []TriggerEvent, env dataEnvelope, look triggerLookup) st
 			b.WriteString(fmt.Sprintf("\n- The human deleted this goal: %s — the goal has been removed; re-judge the remaining goals/directions accordingly (no need to dispatch intents for it anymore).", ev.Detail))
 		case "goal_edited":
 			b.WriteString(fmt.Sprintf("\n- The human edited a goal, from \"%s\" to \"%s\" — please adjust exploration directions to the new goal (stop dispatching the old directions if they no longer apply).", ev.OldGoal, ev.NewGoal))
+		case "task_brief_edited":
+			var parts []string
+			if ev.NewGoal != ev.OldGoal {
+				parts = append(parts, fmt.Sprintf("the overall GOAL changed from \"%s\" to \"%s\"", ev.OldGoal, ev.NewGoal))
+			}
+			if ev.NewDescription != ev.OldDescription {
+				parts = append(parts, fmt.Sprintf("the task DESCRIPTION changed from \"%s\" to \"%s\"", ev.OldDescription, ev.NewDescription))
+			}
+			b.WriteString(fmt.Sprintf("\n- The human edited the task brief: %s. The overall goal governs everything: re-judge the existing goals and open exploration directions against the new brief, stop dispatching work that no longer serves it, and add goals/directions for what the new brief requires. Verified findings stay valid.", strings.Join(parts, "; ")))
 		case "goal_waived":
 			b.WriteString(fmt.Sprintf("\n- The operator signed off this goal as settled without verified agent evidence: %s — the goal is abandoned by explicit operator decision; re-judge the remaining goals accordingly (no need to dispatch intents for it anymore).", ev.Detail))
 		case "planning_recovery":

@@ -12,18 +12,20 @@ import (
 	"time"
 )
 
-// The update check is opt-in: only ARTEX_UPDATE_CHECK=1 (or true/on/yes) lets
-// the backend ask the public GitHub releases API for the latest ARTEX tag.
-// Unset, it makes no request at all and the UI shows no banner.
-const updateCheckURL = "https://api.github.com/repos/BaaRai/ARTEX/releases/latest"
+// The backend asks the public GitHub releases API for the latest release of
+// this edition, once at startup and then at most once per updateCheckInterval.
+// The request carries only a generic User-Agent: no cookies, no host or user
+// identifiers. Set ARTEX_UPDATE_CHECK=0 to turn it off.
+const updateCheckURL = "https://api.github.com/repos/marekurbanski/Artex-extended/releases/latest"
+const updateCheckRepoURL = "https://github.com/marekurbanski/Artex-extended"
 const updateCheckInterval = 24 * time.Hour
 
 func updateCheckEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_UPDATE_CHECK"))) {
-	case "1", "true", "on", "yes":
-		return true
+	case "0", "false", "off", "no":
+		return false
 	}
-	return false
+	return true
 }
 
 // updateCheck caches the last check (time + latest tag) in memory. A failed
@@ -34,9 +36,53 @@ type updateCheck struct {
 	mu        sync.Mutex
 	checkedAt time.Time
 	tag       string
+	lastErr   string
+}
+
+// updateStatus is what the Update page shows.
+type updateStatus struct {
+	Enabled         bool   `json:"enabled"`
+	Current         string `json:"current"`
+	Latest          string `json:"latest"`
+	UpdateAvailable bool   `json:"update_available"`
+	CheckedAt       string `json:"checked_at,omitempty"`
+	Error           string `json:"error,omitempty"`
+	RepoURL         string `json:"repo_url"`
+}
+
+// status returns the cached result without a request.
+// errNoRelease means the repository has no published release yet.
+var errNoRelease = errors.New("no release published")
+
+func (u *updateCheck) status(current string) updateStatus {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := updateStatus{Enabled: u.enabled, Current: current, Latest: u.tag, RepoURL: updateCheckRepoURL, Error: u.lastErr}
+	if !u.checkedAt.IsZero() {
+		out.CheckedAt = u.checkedAt.UTC().Format(time.RFC3339)
+	}
+	out.UpdateAvailable = u.tag != "" && versionLess(current, u.tag)
+	return out
+}
+
+// forceCheck fetches the latest release now, ignoring the 24 h cache.
+func (u *updateCheck) forceCheck(ctx context.Context, now time.Time, current string) updateStatus {
+	if u.enabled {
+		u.mu.Lock()
+		u.checkedAt = time.Time{}
+		u.mu.Unlock()
+		u.newerVersion(ctx, now, current)
+	}
+	return u.status(current)
 }
 
 var updates = &updateCheck{enabled: updateCheckEnabled(), fetch: fetchLatestRelease}
+
+// CheckUpdatesOnStart runs the first check in the background so the Update page
+// already knows the answer when it opens.
+func CheckUpdatesOnStart(current string) {
+	go updates.newerVersion(context.Background(), time.Now(), current)
+}
 
 // newerVersion returns the latest release tag when it is newer than current,
 // fetching it at most once per updateCheckInterval; "" otherwise.
@@ -49,8 +95,14 @@ func (u *updateCheck) newerVersion(ctx context.Context, now time.Time, current s
 	if u.checkedAt.IsZero() || now.Sub(u.checkedAt) >= updateCheckInterval {
 		u.checkedAt = now
 		u.tag = ""
-		if tag, err := u.fetch(ctx); err == nil {
+		tag, err := u.fetch(ctx)
+		if err == nil {
 			u.tag = tag
+			u.lastErr = ""
+		} else if errors.Is(err, errNoRelease) {
+			u.lastErr = ""
+		} else {
+			u.lastErr = err.Error()
 		}
 	}
 	if u.tag != "" && versionLess(current, u.tag) {
@@ -73,6 +125,10 @@ func fetchLatestRelease(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// No release published yet: normal for a fresh fork, not a failure.
+		return "", errNoRelease
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", errors.New("update check: " + resp.Status)
 	}

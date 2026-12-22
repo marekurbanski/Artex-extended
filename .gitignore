@@ -72,3 +72,6 @@ posture-runs/
 
 # benchmark runner output (one dir per run)
 benchmark-results/
+
+# Runtime files of the in-place updater (requests, status, backups, logs)
+/runtime/

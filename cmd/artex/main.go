@@ -297,6 +297,7 @@ func run() int {
 		IdleTimeout:       2 * time.Minute,
 	}
 
+	server.CheckUpdatesOnStart(server.BuildVersion)
 	go func() {
 		slog.Info("ARTEX backend listening", "version", version, "addr", *addr, "data", *dataDir, "workers", mgr.Workers())
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

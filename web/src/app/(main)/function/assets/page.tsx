@@ -184,15 +184,19 @@ export default function AssetsPage() {
     }
   };
 
+  // Cascade: deleting the company also deletes its linked tasks (with their findings, files, traffic, LLM records).
+  const [companyDeleteTasks, setCompanyDeleteTasks] = React.useState(true);
   const confirmDeleteCompany = async () => {
     if (!companyDeleteTarget) return;
     dispatch({ type: "companyDeleteStarted" });
     try {
-      const res = await api.deleteCompany(companyDeleteTarget.id, companyDeleteAssets);
+      const res = await api.deleteCompany(companyDeleteTarget.id, companyDeleteAssets, companyDeleteTasks);
       const msg =
-        companyDeleteAssets && res.assets_deleted > 0
-          ? t("Company deleted, along with {count} assets", { count: res.assets_deleted })
-          : t("Company deleted");
+        res.tasks_deleted > 0
+          ? t("Company deleted, along with {count} tasks", { count: res.tasks_deleted })
+          : companyDeleteAssets && res.assets_deleted > 0
+            ? t("Company deleted, along with {count} assets", { count: res.assets_deleted })
+            : t("Company deleted");
       toast.success(msg);
       refresh();
     } catch (e) {
@@ -792,6 +796,24 @@ export default function AssetsPage() {
                     {t("Also delete all assets under this company")}
                     <span className="block text-xs text-muted-foreground">
                       {t("Leave unchecked to keep the assets and only remove the ownership")}
+                    </span>
+                  </span>
+                </label>
+                <label
+                  htmlFor="delete-tasks-opt"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-md border border-red-300 p-3 hover:bg-muted/50"
+                >
+                  <Checkbox
+                    id="delete-tasks-opt"
+                    checked={companyDeleteTasks}
+                    onCheckedChange={(v) => setCompanyDeleteTasks(!!v)}
+                  />
+                  <span className="text-sm leading-snug">
+                    {t("Also delete all tasks of this company")}
+                    <span className="block text-xs text-muted-foreground">
+                      {t(
+                        "Deletes each linked task with its findings, files, traffic and LLM records. Tasks that are still running block the deletion.",
+                      )}
                     </span>
                   </span>
                 </label>

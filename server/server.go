@@ -836,6 +836,10 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/auth/logout", perm.Public, s.authLogout)
 
 	s.handle(mux, "GET /api/health", perm.Public, s.health)
+	s.handle(mux, "GET /api/update", perm.Authenticated, s.updateStatus)
+	s.handle(mux, "POST /api/update/check", perm.Authenticated, s.updateCheckNow)
+	s.handle(mux, "GET /api/update/job", perm.Authenticated, s.updateJobStatus)
+	s.handle(mux, "POST /api/update/apply", perm.Authenticated, s.updateApply)
 	s.handle(mux, "GET /api/ready", perm.Public, s.ready)
 	s.handle(mux, "GET /api/stats", perm.Authenticated, s.stats)
 	s.handle(mux, "GET /api/logs", perm.Authenticated, s.getLogs)
@@ -912,6 +916,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "DELETE /api/tasks/{id}/constraints/{cid}", perm.Authenticated, s.deleteConstraint) // constraint management: delete a constraint
 	s.handle(mux, "POST /api/tasks/{id}/control", perm.Authenticated, s.control)
 	s.handle(mux, "POST /api/tasks/{id}/retarget", perm.Authenticated, s.retargetTaskHandler)
+	s.handle(mux, "PATCH /api/tasks/{id}/brief", perm.Authenticated, s.updateTaskBrief)
+	s.handle(mux, "PUT /api/tasks/{id}/company", perm.Authenticated, s.updateTaskCompany)
 	s.handle(mux, "POST /api/tasks/{id}/extend", perm.Authenticated, s.extendTaskHandler)
 	s.handle(mux, "PUT /api/tasks/{id}/llm", perm.Authenticated, s.updateTaskLLMProfiles)
 	s.handle(mux, "GET /api/tasks/{id}/llm/resolution", perm.Authenticated, s.taskLLMResolutionHandler)
@@ -4152,6 +4158,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"brave_key_set":            strings.TrimSpace(braveKey) != "",
 		"tavily_key_set":           strings.TrimSpace(tavilyKey) != "",
 		"keenable_key_set":         strings.TrimSpace(keenableKey) != "",
+		"shodan_key_set":           strings.TrimSpace(s.m.ShodanKey()) != "",
 		"web_search_proxy":         maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
 		"web_search_proxy_set":     proxy != "",
 		"global_proxy":             maskedSecret(globalProxy), // global egress proxy, masked when set, "" = direct
@@ -4236,6 +4243,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		BraveKey         *string `json:"brave_search_api_key"`
 		TavilyKey        *string `json:"tavily_search_api_key"`
 		KeenableKey      *string `json:"keenable_search_api_key"`
+		ShodanKey        *string `json:"shodan_api_key"`     // Shodan full-API key; null = keep, "" = clear (falls back to free InternetDB)
 		WebSearchProxy   *string `json:"web_search_proxy"`   // dedicated egress proxy (http/https/socks5); null = keep, "" = clear
 		GlobalProxy      *string `json:"global_proxy"`       // global egress proxy (http/https/socks5); null = keep, "" = clear (direct)
 		PythonInterp     *string `json:"python_interpreter"` // python interpreter path for the custom script tool
@@ -4311,6 +4319,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// A masked placeholder echoed back keeps the stored secret, like null.
 	req.BraveKey, req.TavilyKey, req.KeenableKey = keepIfMasked(req.BraveKey), keepIfMasked(req.TavilyKey), keepIfMasked(req.KeenableKey)
+	req.ShodanKey = keepIfMasked(req.ShodanKey)
 	req.WebSearchProxy, req.GlobalProxy = keepIfMasked(req.WebSearchProxy), keepIfMasked(req.GlobalProxy)
 	if req.TrafficRetentionDays != nil {
 		if *req.TrafficRetentionDays < 0 || *req.TrafficRetentionDays > maxTrafficRetentionDays {
@@ -4492,6 +4501,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true // capture-off egress is baked into agents at build time → rebuild
+	}
+	if req.ShodanKey != nil {
+		if err := s.m.SetShodanKey(*req.ShodanKey); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		changed = true
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.KeenableKey != nil || req.WebSearchProxy != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.

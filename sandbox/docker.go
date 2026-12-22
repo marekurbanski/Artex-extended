@@ -794,6 +794,30 @@ func (b *DockerBackend) hostTaskDir(ctx context.Context, taskID string) string {
 	return filepath.Join(b.resolveHostWorkspaceRoot(ctx), taskID)
 }
 
+// ensureExecWorkdir creates req.Workdir (e.g. /workspace/i54) under the task's
+// workspace on the runner side. The worker sees that directory through the bind
+// hostTaskDir -> /workspace, so the directory created here is the one the exec
+// chdirs into. Anything outside /workspace is left alone and the exec decides.
+func (b *DockerBackend) ensureExecWorkdir(taskID, workdir string) error {
+	if workdir == "" || workdir == "/workspace" {
+		return nil
+	}
+	rel := strings.TrimPrefix(workdir, "/workspace/")
+	if rel == "" || rel == workdir {
+		return nil
+	}
+	root := filepath.Clean(b.localTaskDir(taskID))
+	dir := filepath.Join(root, filepath.Clean(rel))
+	if !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		return fmt.Errorf("[runner] workdir %q escapes the task workspace", workdir)
+	}
+	if err := os.MkdirAll(dir, 0o775); err != nil {
+		return fmt.Errorf("[runner] create workdir %s: %w", dir, err)
+	}
+	_ = os.Chown(dir, WorkerUID, WorkerGID)
+	return nil
+}
+
 func (b *DockerBackend) localTaskDir(taskID string) string {
 	return filepath.Join(b.cfg.WorkspaceRoot, taskID)
 }
@@ -1381,6 +1405,12 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	req.Env = captureExecEnv(req.Env, capture, chained)
 	if workerID == "" {
 		return ExecResponse{}, fmt.Errorf("%w: task %s worker was removed", ErrNotFound, taskID)
+	}
+
+	// Docker refuses an exec whose working directory does not exist, so create the
+	// requested /workspace/<dir> on the task's workspace before the exec starts.
+	if err := b.ensureExecWorkdir(taskID, req.Workdir); err != nil {
+		return ExecResponse{}, err
 	}
 
 	return b.execContainer(ctx, workerID, req, func(ctx context.Context) error { return b.removeExecWorker(ctx, tc, workerID) })

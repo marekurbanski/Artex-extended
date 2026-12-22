@@ -11,10 +11,14 @@ func countingFetch(tag string, err error, calls *int) func(context.Context) (str
 	return func(context.Context) (string, error) { *calls++; return tag, err }
 }
 
-func TestUpdateCheckOffByDefault(t *testing.T) {
+func TestUpdateCheckOnByDefaultAndOptOut(t *testing.T) {
 	t.Setenv("ARTEX_UPDATE_CHECK", "")
+	if !updateCheckEnabled() {
+		t.Fatal("update check must be on when ARTEX_UPDATE_CHECK is unset")
+	}
+	t.Setenv("ARTEX_UPDATE_CHECK", "0")
 	if updateCheckEnabled() {
-		t.Fatal("update check must be off when ARTEX_UPDATE_CHECK is unset")
+		t.Fatal("ARTEX_UPDATE_CHECK=0 must turn the update check off")
 	}
 	calls := 0
 	u := &updateCheck{enabled: false, fetch: countingFetch("v9.9.9", nil, &calls)}

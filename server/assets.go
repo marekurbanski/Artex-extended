@@ -286,6 +286,9 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		DeleteAssets bool `json:"delete_assets"`
+		// DeleteTasks cascades: every task linked to this company is deleted in full
+		// (findings, files, traffic, LLM records) before the company itself.
+		DeleteTasks bool `json:"delete_tasks"`
 	}
 	// The body is optional. Only an actual empty body is ignored; malformed or
 	// trailing JSON is a client error.
@@ -307,6 +310,27 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	tasksDeleted := 0
+	if req.DeleteTasks {
+		taskIDs, err := s.m.PG().CompanyTaskIDs(id)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		for _, tid := range taskIDs {
+			res, err := s.m.DeleteTask(strconv.FormatInt(tid, 10), DeleteTaskOptions{
+				DeleteAssets: req.DeleteAssets, DeleteTraffic: true, DeleteFiles: true,
+				DeleteFindings: true, DeleteLLMRecords: true,
+			})
+			if err != nil {
+				// Stop before touching the company: a task that cannot be deleted (e.g. still running) keeps its company.
+				writeErr(w, http.StatusConflict, fmt.Sprintf("company not deleted: task %d could not be deleted (%v); %d task(s) already deleted", tid, err, tasksDeleted))
+				return
+			}
+			_ = res
+			tasksDeleted++
+		}
+	}
 	assetsDeleted, err := s.m.DeleteCompanyWithAssets(id, req.DeleteAssets)
 	if err != nil {
 		if errors.Is(err, db.ErrCompanyNotFound) {
@@ -316,7 +340,7 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": 1, "assets_deleted": assetsDeleted})
+	writeJSON(w, 200, map[string]any{"deleted": 1, "assets_deleted": assetsDeleted, "tasks_deleted": tasksDeleted})
 }
 
 // =====================================================================

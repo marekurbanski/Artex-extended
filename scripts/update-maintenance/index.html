@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARTEX — aktualizacja w toku</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         font-family: -apple-system, system-ui, Segoe UI, Roboto, sans-serif; background: #f6f6f8; color: #1d1d22; }
+  @media (prefers-color-scheme: dark) { body { background: #111114; color: #ececf1; } .card { background: #1b1b21 !important; border-color: #2c2c35 !important; } }
+  .card { width: min(520px, 92vw); padding: 36px 32px; border: 1px solid #dcdce3; border-radius: 16px; background: #fff; text-align: center; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 22px; margin: 14px 0 4px; font-weight: 600; }
+  .sub { font-size: 13px; color: #7a7a86; letter-spacing: .18em; text-transform: uppercase; }
+  .step { margin: 26px 0 8px; font-size: 15px; }
+  .bar { height: 6px; border-radius: 3px; background: #e4e4ea; overflow: hidden; margin-top: 14px; }
+  .bar > div { height: 100%; width: 40%; background: #6b34db; border-radius: 3px; animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+  .err { color: #c0392b; font-size: 14px; margin-top: 14px; display: none; }
+  .hint { font-size: 12px; color: #7a7a86; margin-top: 22px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="logo.svg" alt="ARTEX">
+  <h1>ARTEX <span class="sub">extended</span></h1>
+  <p class="step" id="step">Aktualizacja w toku…</p>
+  <div class="bar" id="bar"><div></div></div>
+  <p class="err" id="err"></p>
+  <p class="hint">Strona odświeży się automatycznie, gdy panel wróci.</p>
+</div>
+<script>
+  const stepEl = document.getElementById('step');
+  const errEl = document.getElementById('err');
+  const barEl = document.getElementById('bar');
+  let timer = null;
+
+  async function poll() {
+    try {
+      const r = await fetch('update/status.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('status ' + r.status);
+      const s = await r.json();
+      stepEl.textContent = s.message || 'Aktualizacja w toku…';
+      if (s.state === 'done') {
+        barEl.style.display = 'none';
+        stepEl.textContent = 'Gotowe. Ładowanie panelu…';
+        setTimeout(() => location.reload(), 1500);
+        return;
+      }
+      if (s.state === 'error') {
+        barEl.style.display = 'none';
+        errEl.style.display = 'block';
+        errEl.textContent = s.message;
+        return; // stop polling; the operator decides what to do
+      }
+    } catch (e) {
+      // status file not readable yet; keep trying
+    }
+    timer = setTimeout(poll, 2000);
+  }
+  poll();
+</script>
+</body>
+</html>

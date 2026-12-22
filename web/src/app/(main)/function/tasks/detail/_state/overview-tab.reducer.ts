@@ -92,6 +92,7 @@ export type OverviewTabState = {
 export type OverviewTabAction =
   | RequestAction<OverviewSection>
   | { type: "overviewLoaded"; task: Task; stats: Stats; intents: TaskNode[]; findings: Finding[] }
+  | { type: "taskBriefSaved"; description: string; goal: string }
   | { type: "coverageLoaded"; coverage: TaskCoverage }
   | { type: "frontierLoaded"; frontier: CoverageFrontierReport | null }
   | { type: "frontierWaiveOpened"; cell: FrontierCell }
@@ -155,6 +156,10 @@ export function overviewTabReducer(state: OverviewTabState, action: OverviewTabA
           findings: action.findings,
         },
       };
+    case "taskBriefSaved":
+      return state.data.task
+        ? { ...state, data: { ...state.data, task: { ...state.data.task, description: action.description, goal: action.goal } } }
+        : state;
     case "coverageLoaded":
       return { ...state, data: { ...state.data, coverage: action.coverage } };
     case "frontierLoaded":

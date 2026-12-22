@@ -478,6 +478,7 @@ func (s *Server) dnslogTool() actool.CoreTool {
 }
 
 func (s *Server) seedDNSLog() error {
+	s.seedShodanHostTool()
 	t := s.dnslogTool()
 	schema, _ := json.Marshal(t.InputSchema())
 	return s.m.pg.SeedTool(t.Name(), t.Description(), schema, json.RawMessage(`["worker","planner","pentest","assistant"]`))

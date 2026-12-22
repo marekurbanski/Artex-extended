@@ -793,3 +793,27 @@ LIMIT 1`, normalized).Scan(&cid)
 	}
 	return nil, nil
 }
+
+// CompanyTaskIDs lists the live tasks linked to a company, either through its
+// company scope row or the task's company_id.
+func (d *DB) CompanyTaskIDs(companyID int64) ([]int64, error) {
+	rows, err := d.Query(`
+SELECT DISTINCT t.id FROM tasks t
+WHERE t.deleted_at IS NULL
+  AND (t.company_id = $1
+       OR EXISTS (SELECT 1 FROM task_scope ts WHERE ts.task_id = t.id AND ts.kind = 'company' AND ts.company_id = $1))
+ORDER BY t.id`, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

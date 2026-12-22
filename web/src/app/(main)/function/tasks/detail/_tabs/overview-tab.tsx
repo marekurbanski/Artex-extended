@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { intlLocale, t } from "@/i18n";
 import { api, type TaskEgressView } from "@/lib/api";
 import { canSubmitWaiver, frontierProgressPct, MAX_WAIVER_REASON_LEN } from "@/lib/coverage-frontier";
@@ -44,6 +45,7 @@ import {
 import type {
   AssetInterceptKind,
   AssetInterceptRule,
+  Company,
   NewAssetType,
   TaskConstraint,
   TaskGoal,
@@ -131,6 +133,38 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [goalWaiveReason, setGoalWaiveReason] = React.useState("");
   const [goalWaiveBusy, setGoalWaiveBusy] = React.useState(false);
   const [goalWaiveErr, setGoalWaiveErr] = React.useState("");
+  // Editing the task's description and goal (the brief). Draft lives here; saved values go to the reducer.
+  const [briefEditing, setBriefEditing] = React.useState(false);
+  const [briefDesc, setBriefDesc] = React.useState("");
+  const [briefGoal, setBriefGoal] = React.useState("");
+  const [briefBusy, setBriefBusy] = React.useState(false);
+  const [briefErr, setBriefErr] = React.useState("");
+  const [briefRegen, setBriefRegen] = React.useState(false);
+  const [briefNotice, setBriefNotice] = React.useState("");
+  // The task's company (a company scope row of this task). Changing it replaces that row.
+  const [companies, setCompanies] = React.useState<Company[]>([]);
+  const [companyBusy, setCompanyBusy] = React.useState(false);
+  const [companyErr, setCompanyErr] = React.useState("");
+  const ownCompanyRow = scope.find((row) => row.kind === "company" && row.task_id.toString() === taskId);
+  const currentCompanyID = ownCompanyRow?.company_id ? String(ownCompanyRow.company_id) : "";
+  React.useEffect(() => {
+    api
+      .companies()
+      .then(setCompanies)
+      .catch(() => setCompanies([]));
+  }, []);
+  const changeCompany = async (value: string) => {
+    setCompanyBusy(true);
+    setCompanyErr("");
+    try {
+      await api.setTaskCompany(taskId, value ? Number(value) : null);
+      await loadScope();
+    } catch (e) {
+      setCompanyErr(e instanceof Error ? e.message : t("Failed to save"));
+    } finally {
+      setCompanyBusy(false);
+    }
+  };
   // Constraint management: constraint list + add form + inline edit state.
   const { items: constraints } = state.constraints;
   const { pending: conBusy, error: conErr } = state.requests.constraints;
@@ -450,23 +484,113 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Original task description and goal (as filled in at creation), pinned at the top for reference. */}
+      {/* Task description and goal (the brief), pinned at the top. Editable: the planner picks up a new goal on its next round. */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <TargetIcon className="size-4 text-primary" /> {t("Task description & goal")}
           </CardTitle>
+          {!briefEditing && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!task}
+              onClick={() => {
+                setBriefDesc(task?.description ?? "");
+                setBriefGoal(task?.goal ?? "");
+                setBriefErr("");
+                setBriefRegen(false);
+                setBriefNotice("");
+                setBriefEditing(true);
+              }}
+            >
+              <PencilIcon className="size-3.5" /> {t("Edit")}
+            </Button>
+          )}
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">{t("Description")}</div>
-            <p className="text-sm whitespace-pre-wrap break-words">{task?.description?.trim() || "—"}</p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">{t("Goal")}</div>
-            <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
-          </div>
-        </CardContent>
+        {briefEditing ? (
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="brief-description" className="text-xs font-medium text-muted-foreground">
+                {t("Description")}
+              </label>
+              <Textarea
+                id="brief-description"
+                rows={4}
+                value={briefDesc}
+                disabled={briefBusy}
+                onChange={(e) => setBriefDesc(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="brief-goal" className="text-xs font-medium text-muted-foreground">
+                {t("Goal")}
+              </label>
+              <Textarea
+                id="brief-goal"
+                rows={5}
+                value={briefGoal}
+                disabled={briefBusy}
+                onChange={(e) => setBriefGoal(e.target.value)}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("Saving re-plans the task: the planner re-judges existing goals and directions against the new brief, and the task is resumed if it was finished.")}
+            </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={briefRegen}
+                disabled={briefBusy}
+                onChange={(e) => setBriefRegen(e.target.checked)}
+              />
+              {t("Regenerate goals from the new Goal (replaces open goals; met and waived goals are kept)")}
+            </label>
+            {briefErr && <p className="text-sm text-destructive">{briefErr}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" disabled={briefBusy} onClick={() => setBriefEditing(false)}>
+                {t("Cancel")}
+              </Button>
+              <Button
+                size="sm"
+                disabled={briefBusy || briefGoal.trim() === ""}
+                onClick={async () => {
+                  setBriefBusy(true);
+                  setBriefErr("");
+                  try {
+                    const saved = await api.updateTaskBrief(taskId, {
+                      description: briefDesc,
+                      goal: briefGoal,
+                      regenerate_goals: briefRegen,
+                    });
+                    dispatch({ type: "taskBriefSaved", description: saved.description, goal: saved.goal });
+                    if (briefRegen) void loadGoals();
+                    setBriefNotice(saved.regeneration_error ? t("Brief saved, but goals were not regenerated: {error}", { error: saved.regeneration_error }) : "");
+                    setBriefEditing(false);
+                  } catch (e) {
+                    setBriefErr(e instanceof Error ? e.message : t("Failed to save"));
+                  } finally {
+                    setBriefBusy(false);
+                  }
+                }}
+              >
+                {briefBusy ? t("Saving…") : t("Save")}
+              </Button>
+            </div>
+          </CardContent>
+        ) : (
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {briefNotice && <p className="text-sm text-amber-600 sm:col-span-2">{briefNotice}</p>}
+            <div className="flex flex-col gap-1.5">
+              <div className="text-xs font-medium text-muted-foreground">{t("Description")}</div>
+              <p className="text-sm whitespace-pre-wrap break-words">{task?.description?.trim() || "—"}</p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <div className="text-xs font-medium text-muted-foreground">{t("Goal")}</div>
+              <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
+            </div>
+          </CardContent>
+        )}
       </Card>
       {/* Goal management: view/add/edit/delete this task's exploration goals. Adds and edits notify the planner and revive the task;
           deletes only notify the planner (no revival). A goal = a final deliverable/verifiable outcome, not an attack step or recon action. */}
@@ -1069,6 +1193,24 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {/* Company: picks the single company this task is scoped to. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground text-xs">{t("Company")}</span>
+            <NativeSelect
+              size="sm"
+              value={currentCompanyID}
+              disabled={companyBusy}
+              onChange={(e) => void changeCompany(e.target.value)}
+            >
+              <NativeSelectOption value="">{t("— none —")}</NativeSelectOption>
+              {companies.map((c) => (
+                <NativeSelectOption key={c.id} value={String(c.id)}>
+                  {c.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {companyErr && <span className="text-xs text-red-500">{companyErr}</span>}
+          </div>
           {/* Add form */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
